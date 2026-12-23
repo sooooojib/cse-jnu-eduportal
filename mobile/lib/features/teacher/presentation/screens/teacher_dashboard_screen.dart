@@ -32,6 +32,7 @@ import 'teacher_schedule_screen.dart';
 import '../../../counseling/presentation/screens/teacher_counseling_screen.dart';
 import '../../../feedback/presentation/screens/teacher_feedback_screen.dart';
 import 'package:cse_jnu_eduportal/core/utils/refresh_on_reopen.dart';
+import '../../../attendance/domain/entities/attendance_entities.dart';
 
 class TeacherDashboardScreen extends StatefulWidget {
   final TeacherDashboardController? controller;
@@ -188,18 +189,36 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> with Re
   }
 
   /// Opens attendance for this exact class (course + slot), not just the tab.
-  void _handleStartAttendance(ScheduleSlot slot) {
+  Future<void> _handleStartAttendance(ScheduleSlot slot) async {
     if (slot.isCancelled) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('This class is not happening today.')),
       );
       return;
     }
-    Navigator.of(context).push(
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => TeacherAttendanceTerminalScreen(preselectedCourseId: slot.courseId, slotId: slot.id),
       ),
     );
+    // Back on the dashboard: show "Attendance taken / open" for that class.
+    if (mounted) _controller.refreshData();
+  }
+
+  /// Resume an open session (the attendance screen picks it up for the
+  /// course), or open a finished one to view / fix its marks.
+  Future<void> _handleOpenSession(ScheduleSlot slot, AttendanceSession session) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => TeacherAttendanceTerminalScreen(
+          preselectedCourseId: session.courseId,
+          slotId: slot.id,
+          // Live: the screen resumes it for the course. Otherwise open it.
+          openSession: ClassAttendance.of(slot, [session]).isOpen ? null : session,
+        ),
+      ),
+    );
+    if (mounted) _controller.refreshData();
   }
 
   void _onBottomNavTapped(int index) {
@@ -447,6 +466,8 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> with Re
                   isTomorrow: data.isTomorrow,
                   dateLabel: data.targetDateLabel,
                   onStartAttendance: _handleStartAttendance,
+                  todaySessions: data.todaySessions,
+                  onOpenSession: _handleOpenSession,
                   onExamTap: (exam) => _showModuleComingSoon('Exam Invigilation (${exam.courseCode})'),
                   onViewFullSchedule: () {
                     if (widget.onNavigateTab != null) {

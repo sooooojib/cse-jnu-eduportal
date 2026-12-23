@@ -37,10 +37,14 @@ class TeacherAttendanceTerminalScreen extends StatefulWidget {
   final List<String>? assignedCourseIds;
   final bool showAppBar;
 
+  /// A finished session to open straight away (dashboard "View / Fix").
+  final AttendanceSession? openSession;
+
   const TeacherAttendanceTerminalScreen({
     super.key,
     this.preselectedCourseId,
     this.slotId,
+    this.openSession,
     this.controller,
     this.authController,
     this.assignedCourseIds,
@@ -175,6 +179,12 @@ class _TeacherAttendanceTerminalScreenState
     }
     _loadCourses();
     _closeStaleThenLoadRecent();
+    final past = widget.openSession;
+    if (past != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openPast(past);
+      });
+    }
   }
 
   /// S2-09: sessions left open (app closed) are closed now, with absences.

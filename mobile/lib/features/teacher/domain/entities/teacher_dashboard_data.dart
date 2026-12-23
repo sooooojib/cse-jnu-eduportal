@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:cse_jnu_eduportal/features/curriculum/domain/entities/curriculum_entities.dart';
 import 'package:cse_jnu_eduportal/core/constants/role_constants.dart';
+import '../../../attendance/domain/entities/attendance_entities.dart';
 
 /// Aggregated presentation data model for the Teacher Dashboard.
 class TeacherDashboardData extends Equatable {
@@ -70,10 +71,16 @@ class TeacherDashboardData extends Equatable {
     this.tomorrowDateLabel = '',
     required this.dayOfWeek,
     this.isFromCache = false,
+    this.todaySessions = const [],
   });
+
+  /// This teacher's attendance sessions from today (open or finished), so
+  /// the "Today" list can show "Attendance taken" / "open" per class.
+  final List<AttendanceSession> todaySessions;
 
   @override
   List<Object?> get props => [
+        todaySessions,
         teacherId,
         teacherName,
         email,

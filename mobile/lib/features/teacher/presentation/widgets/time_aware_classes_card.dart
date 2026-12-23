@@ -9,6 +9,7 @@ import '../../../auth/domain/entities/user.dart';
 import '../../../curriculum/domain/entities/curriculum_entities.dart';
 import '../../../curriculum/presentation/widgets/class_actions_sheet.dart';
 import '../../../curriculum/presentation/widgets/class_slot_tile.dart';
+import '../../../attendance/domain/entities/attendance_entities.dart';
 
 class TimeAwareClassesCard extends StatefulWidget {
   final List<ScheduleSlot> classes;
@@ -31,6 +32,11 @@ class TimeAwareClassesCard extends StatefulWidget {
   /// Called after a class is changed from its Modify button.
   final VoidCallback? onChanged;
 
+  /// The teacher's attendance sessions from today, and what to do when a
+  /// class's open or finished session is tapped (Resume / View & fix).
+  final List<AttendanceSession> todaySessions;
+  final Function(ScheduleSlot slot, AttendanceSession session)? onOpenSession;
+
   const TimeAwareClassesCard({
     super.key,
     required this.classes,
@@ -48,6 +54,8 @@ class TimeAwareClassesCard extends StatefulWidget {
     this.onViewFullSchedule,
     this.user,
     this.onChanged,
+    this.todaySessions = const [],
+    this.onOpenSession,
   });
 
   @override
@@ -531,27 +539,69 @@ class _TimeAwareClassesCardState extends State<TimeAwareClassesCard> {
           action: user == null
               ? null
               : ClassModifyButton(user: user, slot: slot, date: _shownDate, onChanged: widget.onChanged),
-          // Start Attendance (today's classes that are happening)
-          footer: (!isShowingTomorrow && widget.onStartAttendance != null && !slot.isCancelled)
-              ? Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: ElevatedButton.icon(
-                    onPressed: () => widget.onStartAttendance!(slot),
-                    icon: const Icon(Icons.qr_code_scanner_rounded, size: 16),
-                    label: const Text('Start Attendance'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                      shape: const StadiumBorder(),
-                      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                )
+          // Attendance for today's classes: Start, or Resume / View if a
+          // session was already opened for this class.
+          footer: (!isShowingTomorrow && !slot.isCancelled)
+              ? _attendanceFooter(slot, ClassAttendance.of(slot, widget.todaySessions))
               : null,
         );
       },
+    );
+  }
+
+  Widget? _attendanceFooter(ScheduleSlot slot, ClassAttendance state) {
+    final session = state.session;
+    if (session == null) {
+      if (widget.onStartAttendance == null) return null;
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: ElevatedButton.icon(
+          key: ValueKey('start_${slot.id}'),
+          onPressed: () => widget.onStartAttendance!(slot),
+          icon: const Icon(Icons.qr_code_scanner_rounded, size: 16),
+          label: const Text('Start Attendance'),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primary,
+            foregroundColor: Colors.white,
+            elevation: 0,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            shape: const StadiumBorder(),
+            textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+          ),
+        ),
+      );
+    }
+    final live = state.isOpen;
+    final color = live ? const Color(0xFF047857) : const Color(0xFF475569);
+    final label = live
+        ? 'Attendance open · ${state.present} present'
+        : 'Attendance taken · ${state.present} present';
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(
+        children: [
+          Icon(live ? Icons.radio_button_checked_rounded : Icons.check_circle_rounded, size: 16, color: color),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              label,
+              key: ValueKey('attendance_state_${slot.id}'),
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: color),
+            ),
+          ),
+          if (widget.onOpenSession != null)
+            TextButton(
+              key: ValueKey('open_session_${slot.id}'),
+              onPressed: () => widget.onOpenSession!(slot, session),
+              style: TextButton.styleFrom(
+                foregroundColor: color,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              ),
+              child: Text(live ? 'Resume' : 'View / Fix'),
+            ),
+        ],
+      ),
     );
   }
 
@@ -584,5 +634,33 @@ class _TimeAwareClassesCardState extends State<TimeAwareClassesCard> {
         );
       },
     );
+  }
+}
+
+
+/// Which of today's sessions belongs to a class: same routine slot, or (for
+/// a session opened without a slot) the same course. An open session wins;
+/// otherwise the latest one. Present = the highest count among them.
+class ClassAttendance {
+  final AttendanceSession? session;
+  final bool isOpen;
+  final int present;
+
+  const ClassAttendance._(this.session, this.isOpen, this.present);
+
+  static bool _live(AttendanceSession s) =>
+      s.isActive && (s.expiresAt == null || s.expiresAt!.isAfter(ClassTime.instant()));
+
+  factory ClassAttendance.of(ScheduleSlot slot, List<AttendanceSession> sessions) {
+    final mine = sessions.where((s) {
+      final sid = s.slotId ?? '';
+      return sid.isNotEmpty ? sid == slot.id : s.courseId == slot.courseId;
+    }).toList();
+    if (mine.isEmpty) return const ClassAttendance._(null, false, 0);
+    final open = mine.where(_live).toList();
+    mine.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final pick = open.isNotEmpty ? open.first : mine.first;
+    final present = mine.fold<int>(0, (m, s) => s.totalPresentCount > m ? s.totalPresentCount : m);
+    return ClassAttendance._(pick, open.isNotEmpty, present);
   }
 }

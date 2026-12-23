@@ -11,6 +11,8 @@ import '../../../curriculum/data/models/curriculum_models.dart';
 import '../../../curriculum/domain/entities/curriculum_entities.dart';
 import '../../domain/entities/teacher_dashboard_data.dart';
 import 'package:cse_jnu_eduportal/core/error/friendly_error.dart';
+import '../../../attendance/data/models/attendance_models.dart';
+import '../../../attendance/domain/entities/attendance_entities.dart';
 
 abstract class TeacherRemoteDataSource {
   Future<TeacherDashboardData> getTeacherDashboardData({
@@ -72,6 +74,10 @@ class TeacherRemoteDataSourceImpl implements TeacherRemoteDataSource {
       final List<ScheduleSlot> timeAwareClasses = isTomorrow ? tomorrowClasses : todayClasses;
       final List<Exam> timeAwareExams = isTomorrow ? tomorrowExams : todayExams;
 
+      // 3b. This teacher's attendance sessions from today (one small query)
+      //     so each of today's classes can show "Attendance taken / open".
+      final List<AttendanceSession> todaySessions = await _fetchTodaySessions(teacher);
+
       // 4. Fetch Key Metrics
       final int pendingCounseling = await _fetchPendingCounselingCount(teacher);
       final int feedbackCount = await _fetchFeedbackCount(teacher, assignedCodes);
@@ -99,6 +105,7 @@ class TeacherRemoteDataSourceImpl implements TeacherRemoteDataSource {
         todayDateLabel: todayDateLabel,
         tomorrowDateLabel: tomorrowDateLabel,
         dayOfWeek: targetDayOfWeek,
+        todaySessions: todaySessions,
       );
     } catch (e, stack) {
       AppLogger.e('Error fetching teacher dashboard data', e, stack);
@@ -295,6 +302,20 @@ class TeacherRemoteDataSourceImpl implements TeacherRemoteDataSource {
       return exams;
     } catch (_) {
       return [];
+    }
+  }
+
+  Future<List<AttendanceSession>> _fetchTodaySessions(User teacher) async {
+    try {
+      final snap = await _firestore
+          .collection('attendanceSessions')
+          .where('teacherId', isEqualTo: teacher.id)
+          .where('sessionDate', isEqualTo: ClassTime.todayKey())
+          .get();
+      return snap.docs.map(AttendanceSessionModel.fromFirestore).toList();
+    } catch (e) {
+      AppLogger.w('Failed to load today\'s attendance sessions: $e');
+      return const [];
     }
   }
 
